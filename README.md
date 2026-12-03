@@ -13,9 +13,10 @@ A Dynamicweb 9 add-in that connects a Dynamicweb webshop to [WiserReview](https:
 |---|---|
 | `WiserReview.DynamicWeb.dll` | `/Bin` |
 | Settings file `wiserreview.config` | `/Files/System/WiserReview/` |
-| Logs | `/Files/System/Log/WiserReview/<date>.log` |
-| Sent-order list (prevents duplicate emails) | `/Files/System/WiserReview/sent-orders.txt` |
-| Product fingerprints (what was last sent) | `/Files/System/WiserReview/product-sync-hashes.txt` |
+| Logs (personal data masked, kept 30 days) | `/Files/System/Log/WiserReview/<date>.log` |
+| State: sent orders, failed attempts, product fingerprints | `/App_Data/WiserReview/` (never served by IIS) |
+
+The settings file is a `.config` file, which IIS never serves, so the API key cannot be downloaded. State files are in `App_Data` because some sites serve `/Files` to the web. **Do not delete `/App_Data/WiserReview/sent-orders.txt` on a live site**: the catch-up task would send recent orders again.
 
 It does **not** add database tables, change templates or web.config, or modify Dynamicweb data. It only reads products and orders and sends them over HTTPS to `api.wiserreview.com`.
 
@@ -66,7 +67,7 @@ For a Dynamicweb version other than 9.20.1, set `DynamicwebEcommerceVersion` in 
 8. Send one test order (or run `tools/send-sample-order.sh <webhook-url>` with your own email in the sample) so WiserReview shows the fields. Map them: `email` → Email, `first_name` → First Name, `last_name` → Last Name, `country` → Country, `order_id` → Order Id, `products` → Product Array (with **Multiple product** on).
 9. Set `SendOrdersCompletedAfter` to the go-live date.
 
-**Uninstall:** delete the DLL from `/Bin` and the WiserReview scheduled tasks. The `/Files/System/WiserReview` folder can be deleted too.
+**Uninstall:** delete the DLL from `/Bin` and the WiserReview scheduled tasks. The `/Files/System/WiserReview` and `/App_Data/WiserReview` folders can be deleted too.
 
 ## Settings (`wiserreview.config`)
 
@@ -84,9 +85,37 @@ For a Dynamicweb version other than 9.20.1, set `DynamicwebEcommerceVersion` in 
 | `OrderTrigger` | `checkout` or `state` |
 | `OrderStateId` | Order state that triggers the email when `OrderTrigger=state` (e.g. your "Shipped" state id) |
 | `OrderShopIds` | Optional: only orders from these shops |
+| `ExcludeProductIds` | Product ids never put in a review request (freight, fees, gift cards, samples) |
+| `MaxProductsPerOrder` | At most this many products per review request (large B2B orders). `0` = all |
 | `TemplateCountryByLanguage` | Optional override for the `country` sent per language, e.g. `LANG1:GB` |
-| `SendOrdersCompletedAfter` | Go-live date. Older orders are never sent |
-| `CatchUpDays` | How many days back the catch-up task looks (use about 30 with `OrderTrigger=state`) |
+| `SendOrdersCompletedAfter` | Go-live date, `yyyy-MM-dd`. Older orders are never sent. Empty or another format: no order is sent |
+| `CatchUpDays` | How many days back (by order date) the catch-up task looks. Keep it longer than your longest order-to-shipped time. Default 60 |
+
+## Edge cases handled
+
+| Situation | Behaviour |
+|---|---|
+| Status set to "Shipped" twice, or the event and the catch-up both see the order | Sent once (sent-order list) |
+| WiserReview down or slow | 3 attempts per call. The catch-up stops after 3 failed orders in a row and the product sync after 2 failed batches. Both continue next run |
+| WiserReview keeps rejecting an order (e.g. bad email) | Given up after 5 attempts and logged, not retried every 15 minutes |
+| Order with no valid email, or several emails in one field | Skipped / the first valid address is used |
+| B2B order with only a company name | Company name is used as the name |
+| Freight, fee or gift-card product lines | Leave them out with `ExcludeProductIds` |
+| Same product ordered in several variants | Listed once |
+| Product deleted or renamed after the order | Name from the order line, then product number |
+| Product name with HTML or `&amp;` | Cleaned |
+| File names with spaces or æ/ø/å | URL-encoded |
+| Settings file being saved while read | Previous settings are kept |
+| Wrong date format, unknown `OrderTrigger`, `state` without `OrderStateId`, no `BaseUrl` | Orders are not sent and an error is logged, instead of guessing |
+| More than one web server | State files are re-read when another server changed them |
+| A task run takes longer than its interval | The next run is skipped, never doubled |
+| Server restarts during a send | The send is allowed to finish; otherwise the catch-up resends it |
+| Products only in another language | Skipped by the product sync (no name in the sync language); they still reach WiserReview with their first order |
+
+Known limits:
+- A returned or cancelled order still gets its review email: WiserReview's webhook has no cancel call.
+- Products deleted in Dynamicweb stay in WiserReview.
+- If an order's "Shipped" state is set more than `CatchUpDays` after the order date *and* the state-changed event did not fire, it is not sent.
 
 ## Data sent
 

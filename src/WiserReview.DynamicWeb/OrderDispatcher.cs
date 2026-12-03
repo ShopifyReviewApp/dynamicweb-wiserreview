@@ -90,11 +90,14 @@ namespace WiserReview.DynamicWeb
             if (o == null) { reason = "no order"; return false; }
             if (!s.Enabled) { reason = "add-in disabled"; return false; }
             if (!s.DryRun && string.IsNullOrWhiteSpace(s.OrderWebhookUrl)) { reason = "OrderWebhookUrl not set"; return false; }
+            if (string.IsNullOrWhiteSpace(s.BaseUrl)) { reason = "BaseUrl not set (product links would be empty)"; return false; }
+            if (s.OrderTrigger != "checkout" && s.OrderTrigger != "state") { reason = "OrderTrigger is not checkout or state"; return false; }
+            if (s.OrderTrigger == "state" && string.IsNullOrWhiteSpace(s.OrderStateId)) { reason = "OrderTrigger=state but OrderStateId is empty"; return false; }
             if (o.IsCart) { reason = "is a cart"; return false; }
             if (!o.Complete) { reason = "not complete"; return false; }
             if (o.IsLedgerEntry) { reason = "ledger entry"; return false; }
             if (s.OrderShopIds.Count > 0 && !s.OrderShopIds.Contains(o.ShopId ?? "")) { reason = "shop " + o.ShopId + " not enabled"; return false; }
-            if (string.IsNullOrWhiteSpace(Email(o))) { reason = "no customer email"; return false; }
+            if (string.IsNullOrWhiteSpace(Email(o))) { reason = "no valid customer email"; return false; }
             var completed = ProductMapper.ToDate((object)o.CompletedDate) ?? ProductMapper.ToDate((object)o.Date);
             if (completed.HasValue && completed.Value < s.SendOrdersCompletedAfter) { reason = "completed before SendOrdersCompletedAfter"; return false; }
             if (s.OrderTrigger == "state" && !string.Equals(o.StateId, s.OrderStateId, StringComparison.OrdinalIgnoreCase))
@@ -102,9 +105,22 @@ namespace WiserReview.DynamicWeb
             return true;
         }
 
+        private static readonly System.Text.RegularExpressions.Regex EmailRx =
+            new System.Text.RegularExpressions.Regex(@"^[^@\s;,<>]+@[^@\s;,<>]+\.[^@\s;,<>]{2,}$");
+
+        /// <summary>Customer e-mail, else delivery e-mail. "a@x.dk; b@x.dk" -> the first one. Empty when none looks valid.</summary>
         private static string Email(Order o)
         {
-            return !string.IsNullOrWhiteSpace(o.CustomerEmail) ? o.CustomerEmail.Trim() : (o.DeliveryEmail ?? "").Trim();
+            foreach (var field in new[] { o.CustomerEmail, o.DeliveryEmail })
+            {
+                if (string.IsNullOrWhiteSpace(field)) continue;
+                foreach (var part in field.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var e = part.Trim().Trim('<', '>');
+                    if (EmailRx.IsMatch(e)) return e;
+                }
+            }
+            return "";
         }
 
         /// <summary>(ISO code "da", culture "da-DK", country "DK") of a Dynamicweb language id; empty strings when unknown.
@@ -132,6 +148,8 @@ namespace WiserReview.DynamicWeb
             var last = (o.CustomerSurname ?? "").Trim();
             var full = (o.CustomerName ?? "").Trim();
             if (full.Length == 0) full = (first + " " + last).Trim();
+            if (full.Length == 0) full = (o.DeliveryName ?? "").Trim();
+            if (full.Length == 0) full = (o.CustomerCompany ?? o.DeliveryCompany ?? "").Trim();   // B2B orders may only have a company
             if (first.Length == 0 && full.Length > 0) first = full.Split(' ')[0];
 
             var country = (!string.IsNullOrWhiteSpace(o.CustomerCountryCode) ? o.CustomerCountryCode : (o.DeliveryCountryCode ?? "")).Trim().ToUpperInvariant();
@@ -142,6 +160,8 @@ namespace WiserReview.DynamicWeb
             foreach (OrderLine line in o.ProductOrderLines)
             {
                 if (string.IsNullOrEmpty(line.ProductId) || !seen.Add(line.ProductId)) continue;
+                if (s.ExcludeProductIds.Contains(line.ProductId)) continue;                       // freight, fees, gift cards ...
+                if (s.MaxProductsPerOrder > 0 && items.Count >= s.MaxProductsPerOrder) break;      // very large B2B orders
 
                 // one email lists each product once, even if ordered in several variants.
                 // pid is the same in every language (Dynamicweb keys translations by ProductID + LanguageID); the name is read in the order's language.
@@ -149,10 +169,15 @@ namespace WiserReview.DynamicWeb
                 try { product = Dynamicweb.Ecommerce.Services.Products.GetProductById(line.ProductId, line.ProductVariantId ?? "", o.LanguageId ?? s.LanguageId); }
                 catch (Exception ex) { WiserReviewLog.Error("Product lookup failed for " + line.ProductId, ex); }
 
+                // WiserReview drops an item without pid, pn or pu, so always send a name
+                var name = ProductMapper.Clean(product != null && !string.IsNullOrWhiteSpace(product.Name) ? product.Name : line.ProductName);
+                if (name.Length == 0) name = ProductMapper.Clean(line.ProductName);
+                if (name.Length == 0) name = !string.IsNullOrEmpty(line.ProductNumber) ? line.ProductNumber : line.ProductId;
+
                 items.Add(new Dictionary<string, object>
                 {
                     { "pid", line.ProductId },
-                    { "pn", product != null && !string.IsNullOrWhiteSpace(product.Name) ? product.Name : (line.ProductName ?? "") },
+                    { "pn", name },
                     { "pu", ProductMapper.ProductUrl(line.ProductId, null, s, o.LanguageId) },
                     { "piu", product != null ? ProductMapper.ImageUrl(product, s) : "" },
                     { "sku", line.ProductNumber ?? "" },

@@ -14,8 +14,22 @@ namespace WiserReview.DynamicWeb
         private const int KeepDays = 30;
         private static DateTime _lastCleanup = DateTime.MinValue;
 
-        public static void Info(string message) { Write("INFO ", message); }
-        public static void Error(string message, Exception ex = null) { Write("ERROR", ex == null ? message : message + " :: " + ex); }
+        public static void Info(string message) { Write("INFO ", Mask(message)); }
+        public static void Error(string message, Exception ex = null) { Write("ERROR", Mask(ex == null ? message : message + " :: " + ex)); }
+
+        // Log files sit under /Files, which some sites serve to the web, so personal data is masked:
+        // e-mail addresses -> t***@example.com, and the values of name/phone fields in payloads -> "***".
+        private static readonly System.Text.RegularExpressions.Regex EmailRx =
+            new System.Text.RegularExpressions.Regex(@"([A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})");
+        private static readonly System.Text.RegularExpressions.Regex PersonalFieldRx =
+            new System.Text.RegularExpressions.Regex("\"(name|first_name|last_name|phone)\":\"(?:[^\"\\\\]|\\\\.)*\"");
+
+        internal static string Mask(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            text = EmailRx.Replace(text, "$1***@$2");
+            return PersonalFieldRx.Replace(text, "\"$1\":\"***\"");
+        }
 
         private static void Write(string level, string message)
         {

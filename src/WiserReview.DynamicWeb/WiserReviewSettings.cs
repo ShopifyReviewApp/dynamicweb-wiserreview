@@ -60,6 +60,10 @@ namespace WiserReview.DynamicWeb
         /// <summary>"checkout" = send when the order completes in the webshop; "state" = send when the order reaches OrderStateId.</summary>
         public string OrderTrigger { get; private set; }
         public string OrderStateId { get; private set; }
+        /// <summary>Optional. Product ids never put in a review request (freight, fees, gift cards, samples). Comma separated.</summary>
+        public HashSet<string> ExcludeProductIds { get; private set; }
+        /// <summary>Optional. At most this many products in one review request (big B2B orders). 0 = all.</summary>
+        public int MaxProductsPerOrder { get; private set; }
         /// <summary>Optional. Only orders from these shops. Comma separated. Empty = all.</summary>
         public HashSet<string> OrderShopIds { get; private set; }
         /// <summary>Orders completed before this date are never sent (protects old customers on go-live).</summary>
@@ -67,9 +71,21 @@ namespace WiserReview.DynamicWeb
         /// <summary>How many days back the catch-up task looks for orders that were not sent yet.</summary>
         public int CatchUpDays { get; private set; }
 
+        /// <summary>Path of the settings file folder (/Files/System/WiserReview). IIS never serves *.config files, so the API key is not downloadable.</summary>
         public static string MapPath(string fileName)
         {
             var root = HostingEnvironment.MapPath(FolderVirtual) ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Files", "System", "WiserReview");
+            if (!Directory.Exists(root)) Directory.CreateDirectory(root);
+            return Path.Combine(root, fileName);
+        }
+
+        public const string StateFolderVirtual = "~/App_Data/WiserReview/";
+
+        /// <summary>Path for the add-in's own state (sent orders, product fingerprints) in /App_Data/WiserReview.
+        /// Files under /Files can be downloaded from the web on many sites; App_Data never is.</summary>
+        public static string StatePath(string fileName)
+        {
+            var root = HostingEnvironment.MapPath(StateFolderVirtual) ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "App_Data", "WiserReview");
             if (!Directory.Exists(root)) Directory.CreateDirectory(root);
             return Path.Combine(root, fileName);
         }
@@ -88,9 +104,16 @@ namespace WiserReview.DynamicWeb
                 if (_cached != null && stamp == _cachedStamp) return _cached;
 
                 var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (File.Exists(path))
+                string[] lines;
+                try { lines = File.Exists(path) ? File.ReadAllLines(path) : new string[0]; }
+                catch (IOException ex)
                 {
-                    foreach (var raw in File.ReadAllLines(path))
+                    // file is being saved right now: keep the last good settings (or safe defaults) and read it next time
+                    WiserReviewLog.Error("Could not read " + ConfigFileName + ", using the previous settings", ex);
+                    return _cached ?? FromValues(values);
+                }
+                {
+                    foreach (var raw in lines)
                     {
                         var line = raw.Trim();
                         if (line.Length == 0 || line.StartsWith("#")) continue;
@@ -131,10 +154,23 @@ namespace WiserReview.DynamicWeb
                 var kv = part.Split(':');
                 if (kv.Length == 2 && kv[0].Trim().Length > 0 && kv[1].Trim().Length > 0) langCountry[kv[0].Trim()] = kv[1].Trim().ToUpperInvariant();
             }
-            int days; if (!int.TryParse(s("CatchUpDays", "3"), out days)) days = 3;
+            int days; if (!int.TryParse(s("CatchUpDays", "60"), out days) || days < 1) days = 60;
+            int maxProducts; if (!int.TryParse(s("MaxProductsPerOrder", "0"), out maxProducts) || maxProducts < 0) maxProducts = 0;
+            // Only yyyy-MM-dd (optionally with HH:mm): "10-12-2026" could mean 10 Dec or 12 Oct depending on who wrote it.
             DateTime after;
-            if (!DateTime.TryParse(s("SendOrdersCompletedAfter", ""), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out after))
-                after = DateTime.MaxValue; // not configured => never send orders (safe default)
+            var afterText = s("SendOrdersCompletedAfter", "");
+            if (!DateTime.TryParseExact(afterText, new[] { "yyyy-MM-dd", "yyyy-MM-dd HH:mm", "yyyy-MM-ddTHH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-ddTHH:mm:ss" },
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out after))
+            {
+                if (afterText.Length > 0) WiserReviewLog.Error("SendOrdersCompletedAfter '" + afterText + "' is not yyyy-MM-dd: no orders are sent until it is fixed");
+                after = DateTime.MaxValue; // not configured or unreadable => never send orders (safe default)
+            }
+            var trigger = s("OrderTrigger", "checkout").Trim().ToLowerInvariant();
+            if (trigger != "checkout" && trigger != "state")
+            {
+                WiserReviewLog.Error("OrderTrigger '" + trigger + "' is not checkout or state: no orders are sent until it is fixed");
+                trigger = "invalid";
+            }
 
             return new WiserReviewSettings
             {
@@ -153,7 +189,9 @@ namespace WiserReview.DynamicWeb
                 ImagePattern = s("ImagePattern", ""),
                 ReviewLanguage = s("ReviewLanguage", ""),
                 ActiveOnly = b("ActiveOnly", true),
-                OrderTrigger = s("OrderTrigger", "checkout").ToLowerInvariant(),
+                OrderTrigger = trigger,
+                ExcludeProductIds = set("ExcludeProductIds"),
+                MaxProductsPerOrder = maxProducts,
                 OrderStateId = s("OrderStateId", ""),
                 OrderShopIds = set("OrderShopIds"),
                 SendOrdersCompletedAfter = after,

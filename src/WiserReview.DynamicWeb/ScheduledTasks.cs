@@ -55,17 +55,28 @@ namespace WiserReview.DynamicWeb
             // product-sync-hashes.txt keeps a fingerprint of what was last sent per product. A product is sent when it is
             // new or its fingerprint differs. With no file yet (first run) every product is sent.
             // dry run keeps its own file, so testing does not mark products as sent, and does not re-log every product every run
-            var hashFile = WiserReviewSettings.MapPath(s.DryRun ? "product-sync-hashes.dryrun.txt" : "product-sync-hashes.txt");
+            var hashFile = WiserReviewSettings.StatePath(s.DryRun ? "product-sync-hashes.dryrun.txt" : "product-sync-hashes.txt");
             var known = full ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : ReadHashes(hashFile);
 
             try
             {
-                // productIds null = all products; variantIds empty = main products only (reviews are per product, not per variant)
-                var products = Dynamicweb.Ecommerce.Services.Products.GetByProductIDs(null, new[] { s.LanguageId }, new string[0]);
+                // Product ids of the sync language straight from the product table (main products only: reviews are per
+                // product, not per variant), then loaded through the product service in chunks to keep memory flat.
+                var allIds = new List<string>();
+                var cb = new CommandBuilder();
+                cb.Add("SELECT DISTINCT ProductID FROM EcomProducts WHERE ProductLanguageID = {0} AND ISNULL(ProductVariantID, '') = ''", s.LanguageId);
+                using (var reader = Database.CreateDataReader(cb))
+                    while (reader.Read()) allIds.Add(Convert.ToString(reader["ProductID"]));
+                if (allIds.Count == 0) WiserReviewLog.Error("Product sync: no products found for LanguageId " + s.LanguageId + " (check LanguageId in the settings)");
 
                 var batch = new List<object>(BatchSize);
                 var batchHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                int sent = 0, unchanged = 0, skipped = 0, failedBatches = 0;
+                int sent = 0, unchanged = 0, skipped = 0, failedBatches = 0, failedInARow = 0;
+                bool stopped = false;
+                for (var start = 0; start < allIds.Count && !stopped; start += 500)
+                {
+                var chunk = allIds.Skip(start).Take(500).ToArray();
+                var products = Dynamicweb.Ecommerce.Services.Products.GetByProductIDs(chunk, new[] { s.LanguageId }, new string[0]);
                 foreach (Dynamicweb.Ecommerce.Products.Product p in products)
                 {
                     if (p == null || string.IsNullOrEmpty(p.Id)) { skipped++; continue; }
@@ -77,6 +88,8 @@ namespace WiserReview.DynamicWeb
                     try { record = ProductMapper.ToWiserReview(p, s); }
                     catch (Exception ex) { WiserReviewLog.Error("Product " + p.Id + " could not be read, skipped", ex); skipped++; continue; }
 
+                    if (string.IsNullOrWhiteSpace(record["pn"] as string)) { skipped++; continue; }   // no name in the sync language
+
                     var hash = Fingerprint(Json.Serialize(record));
                     string old;
                     if (known.TryGetValue(p.Id, out old) && old == hash) { unchanged++; continue; }
@@ -85,12 +98,15 @@ namespace WiserReview.DynamicWeb
                     batchHashes[p.Id] = hash;
                     if (batch.Count == BatchSize)
                     {
-                        if (Flush(s, batch)) { foreach (var kv in batchHashes) known[kv.Key] = kv.Value; sent += batch.Count; }
-                        else failedBatches++;   // not recorded, so these products are retried next run
+                        if (Flush(s, batch)) { foreach (var kv in batchHashes) known[kv.Key] = kv.Value; sent += batch.Count; failedInARow = 0; }
+                        else { failedBatches++; failedInARow++; }   // not recorded, so these products are retried next run
                         batch.Clear(); batchHashes.Clear();
+                        // WiserReview unreachable or rejecting: stop instead of hammering it; the next run continues
+                        if (failedInARow >= 2) { stopped = true; WiserReviewLog.Error("Product sync stopped early: 2 batches in a row failed"); break; }
                     }
                 }
-                if (batch.Count > 0)
+                }
+                if (batch.Count > 0 && !stopped)
                 {
                     if (Flush(s, batch)) { foreach (var kv in batchHashes) known[kv.Key] = kv.Value; sent += batch.Count; }
                     else failedBatches++;
@@ -150,6 +166,8 @@ namespace WiserReview.DynamicWeb
 
     internal static class OrderCatchUp
     {
+        private const int MaxOrdersPerRun = 200;
+        private static readonly Dictionary<string, DateTime> Ineligible = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private static int _running;
 
         public static bool Run()
@@ -173,23 +191,41 @@ namespace WiserReview.DynamicWeb
             {
                 var sql = "SELECT OrderId FROM EcomOrders WHERE OrderComplete = 1 AND ISNULL(OrderDeleted, 0) = 0 " +
                           "AND ISNULL(OrderCart, 0) = 0 AND ISNULL(OrderIsLedgerEntry, 0) = 0 AND OrderCompletedDate >= {0}";
+                if (s.OrderTrigger != "checkout" && s.OrderTrigger != "state") { WiserReviewLog.Error("Order catch-up skipped: OrderTrigger must be checkout or state"); return true; }
+                if (s.OrderTrigger == "state" && string.IsNullOrWhiteSpace(s.OrderStateId)) { WiserReviewLog.Error("Order catch-up skipped: OrderTrigger=state needs OrderStateId"); return true; }
+
                 var cb = new CommandBuilder();
-                if (s.OrderTrigger == "state")
-                    cb.Add(sql + " AND OrderStateID = {1} ORDER BY OrderCompletedDate", since, s.OrderStateId);
-                else
-                    cb.Add(sql + " ORDER BY OrderCompletedDate", since);
+                var args = new List<object> { since };
+                if (s.OrderTrigger == "state") { sql += " AND OrderStateID = {" + args.Count + "}"; args.Add(s.OrderStateId); }
+                if (s.OrderShopIds.Count > 0)
+                {
+                    var marks = new List<string>();
+                    foreach (var shop in s.OrderShopIds) { marks.Add("{" + args.Count + "}"); args.Add(shop); }
+                    sql += " AND OrderShopID IN (" + string.Join(",", marks) + ")";
+                }
+                cb.Add(sql + " ORDER BY OrderCompletedDate", args.ToArray());
 
                 var ids = new List<string>();
                 using (var reader = Database.CreateDataReader(cb))
                     while (reader.Read()) ids.Add(Convert.ToString(reader["OrderId"]));
 
-                int sent = 0, open = 0;
+                int sent = 0, open = 0, failedInARow = 0;
                 foreach (var id in ids.Distinct())
                 {
-                    if (SentOrderStore.IsSent(id)) continue;          // already sent: no order load, no database work
-                    open++;
+                    if (SentOrderStore.IsDone(id)) continue;          // sent or given up: no order load, no database work
+                    if (++open > MaxOrdersPerRun) { WiserReviewLog.Info("Order catch-up: more than " + MaxOrdersPerRun + " unsent orders, the rest follow next run"); break; }
+                    DateTime until;
+                    if (Ineligible.TryGetValue(id, out until) && until > DateTime.Now) { open--; continue; }   // checked recently, e.g. no e-mail
                     var order = Dynamicweb.Ecommerce.Services.Orders.GetById(id);
-                    if (order != null && OrderDispatcher.SendNow(order, s, "catch-up")) sent++;
+                    if (order == null) continue;
+                    string reason;
+                    if (!OrderDispatcher.IsEligible(order, s, out reason))
+                    {
+                        Ineligible[id] = DateTime.Now.AddHours(24);   // not an attempt; looked at again tomorrow (the order may be corrected)
+                        continue;
+                    }
+                    if (OrderDispatcher.SendNow(order, s, "catch-up")) { sent++; failedInARow = 0; }
+                    else if (++failedInARow >= 3) { WiserReviewLog.Error("Order catch-up stopped early: 3 orders in a row failed"); break; }
                 }
                 if (open > 0 || sent > 0)
                     WiserReviewLog.Info("Order catch-up: " + open + " unsent orders since " + since.ToString("s") + ", " + sent + " sent" +

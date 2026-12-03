@@ -45,8 +45,8 @@ namespace WiserReview.DynamicWeb
         {
             var pageId = s.ProductPageFor(languageId);
             if (pageId <= 0 || string.IsNullOrEmpty(productId)) return s.BaseUrl;
-            var raw = "Default.aspx?ID=" + pageId + "&ProductID=" + productId;
-            if (!string.IsNullOrEmpty(variantId)) raw += "&VariantID=" + variantId;
+            var raw = "Default.aspx?ID=" + pageId + "&ProductID=" + Uri.EscapeDataString(productId);
+            if (!string.IsNullOrEmpty(variantId)) raw += "&VariantID=" + Uri.EscapeDataString(variantId);
             try
             {
                 var friendly = Dynamicweb.Frontend.SearchEngineFriendlyURLs.GetFriendlyUrl(raw);
@@ -71,8 +71,20 @@ namespace WiserReview.DynamicWeb
                     .Replace("{variantid}", p.VariantId ?? "");
             }
             if (string.IsNullOrEmpty(path)) return "";
-            // Dynamicweb file paths can contain spaces ("/Files/Product assets/...")
-            return s.AbsoluteUrl(path.Replace(" ", "%20"));
+            return s.AbsoluteUrl(EncodePath(path));
+        }
+
+        /// <summary>Percent-encodes each segment of a file path ("/Files/Product assets/Æske 1.jpg" -> "/Files/Product%20assets/%C3%86ske%201.jpg").
+        /// Full URLs are left alone except for spaces. Already-encoded segments are not encoded twice.</summary>
+        private static string EncodePath(string path)
+        {
+            path = path.Trim();
+            if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                return path.Replace(" ", "%20");
+            var segments = path.Replace('\\', '/').Split('/');
+            for (var i = 0; i < segments.Length; i++)
+                segments[i] = Uri.EscapeDataString(Uri.UnescapeDataString(segments[i]));
+            return string.Join("/", segments);
         }
 
         private static string FirstNonEmpty(params string[] values)
@@ -81,9 +93,12 @@ namespace WiserReview.DynamicWeb
             return null;
         }
 
-        private static string Clean(string name)
+        internal static string Clean(string name)
         {
-            return string.IsNullOrEmpty(name) ? "" : System.Text.RegularExpressions.Regex.Replace(name, "<[^>]+>", "").Trim();
+            if (string.IsNullOrEmpty(name)) return "";
+            // strip tags, then turn entities like &amp; / &oslash; into the real characters, and collapse whitespace
+            var text = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(name, "<[^>]+>", " "));
+            return System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
         }
 
         /// <summary>Handles both DateTime and DateTime? properties across Dynamicweb 9.x versions.</summary>
