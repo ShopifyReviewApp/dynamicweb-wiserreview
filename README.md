@@ -62,7 +62,7 @@ For a Dynamicweb version other than 9.20.1, set `DynamicwebEcommerceVersion` in 
 5. Run the full product sync once and check the log for the product names, URLs and images.
 6. In WiserReview, go to **Integrations > Webhook "Fire review requests on new order events"**, create a webhook and turn on **Multiple Product Order**. Copy the URL to `OrderWebhookUrl`.
 7. Set `DryRun=false` and `Enabled=true`. Run the product sync again and confirm the products appear in WiserReview.
-8. Send one test order (or run `tools/send-sample-order.sh <webhook-url>` with your own email in the sample) so WiserReview shows the fields. Map them: `email` → Email, `firstName` → First Name, `lastName` → Last Name, `orderid` → Order Id, `order` → Product Array, and `languageCountry` → Country (see "Email language" below).
+8. Send one test order (or run `tools/send-sample-order.sh <webhook-url>` with your own email in the sample) so WiserReview shows the fields. Map them: `email` → Email, `first_name` → First Name, `last_name` → Last Name, `country` → Country, `order_id` → Order Id, `products` → Product Array (with **Multiple product** on).
 9. Set `SendOrdersCompletedAfter` to the go-live date.
 
 **Uninstall:** delete the DLL from `/Bin` and the three scheduled tasks. The `/Files/System/WiserReview` folder can be deleted too.
@@ -83,7 +83,7 @@ For a Dynamicweb version other than 9.20.1, set `DynamicwebEcommerceVersion` in 
 | `OrderTrigger` | `checkout` or `state` |
 | `OrderStateId` | Order state that triggers the email when `OrderTrigger=state` (e.g. your "Shipped" state id) |
 | `OrderShopIds` | Optional: only orders from these shops |
-| `TemplateCountryByLanguage` | Optional override for `languageCountry`, e.g. `LANG1:GB` |
+| `TemplateCountryByLanguage` | Optional override for the `country` sent per language, e.g. `LANG1:GB` |
 | `SendOrdersCompletedAfter` | Go-live date. Older orders are never sent |
 | `CatchUpDays` | How many days back the catch-up task looks (use about 30 with `OrderTrigger=state`) |
 
@@ -97,7 +97,7 @@ For a Dynamicweb version other than 9.20.1, set `DynamicwebEcommerceVersion` in 
 Dynamicweb keeps one ProductID for all translations of a product. `pid` is always that id, so all reviews collect on one product. The product name is taken in the order's language, and with `ProductPageIds` the product URL is too.
 
 ### Email language
-WiserReview chooses the email template by the value mapped to **Country**. To send emails in the language the customer shopped in (instead of the country they live in), map `languageCountry` to Country. `languageCountry` is the country of the order language's culture (`da-DK` → `DK`), or the value from `TemplateCountryByLanguage`. Give each language template in WiserReview the matching country. Languages without a country (e.g. `en-001`) get the default template.
+WiserReview chooses the email template by the value mapped to **Country**. The add-in puts the country of the shop language in `country`, so the email follows the language the customer shopped in, not where they live. The customer's real country is sent as `customerCountry`. The value is the country of the order language's culture (`da-DK` → `DK`), or the value from `TemplateCountryByLanguage`. Give each language template in WiserReview the matching country. Languages without a country (e.g. `en-001`) get the default template.
 
 ## Support
 Contact WiserReview support from the WiserReview dashboard.

@@ -9,10 +9,12 @@ namespace WiserReview.DynamicWeb
     /// Builds the review-request webhook payload ("Multiple Product Order" format: one call per order,
     /// products in an "order" array) and sends it once per order.
     ///
-    /// Payload keys (mapped once in the WiserReview dashboard with "Select Keyword"):
-    ///   email -> Email, firstName -> First Name, lastName -> Last Name, name -> Full Name,
-    ///   languageCountry -> Country (template by shop language), phone -> Phone, orderid -> Order Id, order -> Product Array
-    /// Each "order" item: pid, pn, pu, piu, sku, vrntid (WiserReview needs pid + pn + pu on every item).
+    /// Payload keys (as mapped in the WiserReview webhook "Field mapping setup"):
+    ///   email -> Email, first_name -> First Name, last_name -> Last Name, country -> Country,
+    ///   order_id -> Order Id, products -> Product Array (turn on "Multiple product").
+    /// "country" is the country of the shop language (da-DK -> DK) so WiserReview picks the email template by the
+    /// language the customer shopped in; the customer's real country is in "customerCountry".
+    /// Each product item: pid, pn, pu, piu, sku, vrntid (WiserReview reads these exact names; pid + pn + pu required).
     /// </summary>
     internal static class OrderDispatcher
     {
@@ -57,7 +59,7 @@ namespace WiserReview.DynamicWeb
             try
             {
                 var payload = Build(order, s);
-                var items = (List<object>)payload["order"];
+                var items = (List<object>)payload["products"];
                 if (items.Count == 0)
                 {
                     WiserReviewLog.Info("Order " + order.Id + " skipped (" + source + "): no product lines");
@@ -166,18 +168,19 @@ namespace WiserReview.DynamicWeb
             {
                 { "email", Email(o) },
                 { "name", full },
-                { "firstName", first },
-                { "lastName", last },
-                { "country", country },
+                { "first_name", first },
+                { "last_name", last },
+                { "country", languageCountry ?? "" },   // mapped to Country: picks the email template by shop language; empty = default template
+                { "customerCountry", country },
                 { "phone", phone ?? "" },
-                { "orderid", o.Id },
+                { "order_id", o.Id },
                 { "orderAmount", Math.Round(amount, 2) },
                 { "currency", o.CurrencyCode ?? "" },
                 { "language", lang.Item1 },          // ISO language code of the shop the customer ordered in, e.g. "da"
                 { "languageCulture", lang.Item2 },   // e.g. "da-DK"
                 { "languageId", o.LanguageId ?? "" },
                 { "languageCountry", languageCountry ?? "" },
-                { "order", items }
+                { "products", items }
             };
         }
     }
