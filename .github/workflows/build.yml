@@ -1,0 +1,54 @@
+name: build
+
+# Builds WiserReview.DynamicWeb.dll on every push and pull request.
+# On a version tag (v1.2.3) it also creates a GitHub release with the DLL, the settings template and SHA-256 checksums,
+# so anyone (e.g. Dynamicweb's security review) can confirm the DLL they install was built from this exact source.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build
+        run: dotnet build src/WiserReview.DynamicWeb/WiserReview.DynamicWeb.csproj -c Release -warnaserror
+
+      - name: Package
+        run: |
+          mkdir -p dist/bin dist/Files/System/WiserReview
+          cp src/WiserReview.DynamicWeb/bin/Release/net472/WiserReview.DynamicWeb.dll dist/bin/
+          cp deploy/Files/System/WiserReview/wiserreview.config dist/Files/System/WiserReview/
+          cp README.md INSTALL-CHECKLIST.md dist/
+          (cd dist && zip -r ../WiserReview.DynamicWeb.zip .)
+          sha256sum dist/bin/WiserReview.DynamicWeb.dll WiserReview.DynamicWeb.zip | sed 's#dist/bin/##' > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WiserReview.DynamicWeb
+          path: |
+            WiserReview.DynamicWeb.zip
+            SHA256SUMS.txt
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/bin/WiserReview.DynamicWeb.dll WiserReview.DynamicWeb.zip SHA256SUMS.txt \
+            --title "$GITHUB_REF_NAME" --notes-file CHANGELOG.md \
+            $([[ "$GITHUB_REF_NAME" == v0.* ]] && echo --prerelease)

@@ -5,7 +5,9 @@ A Dynamicweb 9 add-in that connects a Dynamicweb webshop to [WiserReview](https:
 1. **Product sync**: scheduled tasks send the product catalogue (name, URL, image, SKU, EAN, brand) to WiserReview, so reviews attach to the right products.
 2. **Review requests**: when an order is completed (or reaches an order state you choose, such as "Shipped"), the order is sent to WiserReview, and WiserReview emails the customer a review request after the delay set in your WiserReview automation.
 
-> Status: pre-release. Built for Dynamicweb 9.20.1. Not yet compiled or tested on a live installation.
+> Status: **0.9.0 pre-release** for Dynamicweb 9.20.1. It compiles cleanly against the Dynamicweb 9.20.1 packages. It has not yet run on a Dynamicweb installation, so test it on staging first (see [INSTALL-CHECKLIST.md](INSTALL-CHECKLIST.md)).
+>
+> Before installing, answer the questions in **[INSTALL-CHECKLIST.md](INSTALL-CHECKLIST.md)**.
 
 ## What it adds to a site
 
@@ -40,17 +42,25 @@ Only standard Dynamicweb 9 extension points are used:
 - **Retries:** at most 3 attempts per call, with a short back-off. Client errors (4xx) are not retried.
 - **Settings reload** automatically when the file changes. No restart is needed.
 
+## Download
+
+Every release on GitHub (Releases) has:
+- `WiserReview.DynamicWeb.dll`
+- `WiserReview.DynamicWeb.zip`, which contains the DLL in `bin/`, the settings template in `Files/System/WiserReview/`, and the docs
+- `SHA256SUMS.txt`
+
+Releases are built by GitHub Actions from the tagged source (`.github/workflows/build.yml`). To confirm a DLL was built from this code, compare its SHA-256 with `SHA256SUMS.txt`, or build it yourself as below.
+
 ## Build
 
-Requirements: .NET SDK 6 or newer (any OS). The NuGet packages are referenced as compile-time only (`ExcludeAssets="runtime"`), so no Dynamicweb DLLs are copied to the output.
+Requirements: .NET SDK 6 or newer (Windows, macOS or Linux). The Dynamicweb NuGet packages are compile-time references only (`ExcludeAssets="runtime"`). The output is a single DLL, with no Dynamicweb or third-party DLLs.
 
 ```
-cd src/WiserReview.DynamicWeb
-dotnet build -c Release
-# output: bin/Release/net472/WiserReview.DynamicWeb.dll
+dotnet build src/WiserReview.DynamicWeb/WiserReview.DynamicWeb.csproj -c Release
+# output: src/WiserReview.DynamicWeb/bin/Release/net472/WiserReview.DynamicWeb.dll
 ```
 
-For a Dynamicweb version other than 9.20.1, set `DynamicwebEcommerceVersion` in the `.csproj` (Dynamicweb 9.x.y = Dynamicweb.Ecommerce 1.x.y).
+For a Dynamicweb version other than 9.20.1, set `DynamicwebEcommerceVersion` in the `.csproj` (Dynamicweb 9.x.y = Dynamicweb.Ecommerce 1.x.y) and rebuild.
 
 ## Install
 

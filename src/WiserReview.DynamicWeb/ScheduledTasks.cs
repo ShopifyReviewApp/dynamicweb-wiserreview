@@ -76,10 +76,13 @@ namespace WiserReview.DynamicWeb
                 for (var start = 0; start < allIds.Count && !stopped; start += 500)
                 {
                 var chunk = allIds.Skip(start).Take(500).ToArray();
-                var products = Dynamicweb.Ecommerce.Services.Products.GetByProductIDs(chunk, new[] { s.LanguageId }, new string[0]);
+                // public overload (productIds, doRefactoring, languageId, bulkFill, useAssortments): bulkFill loads the chunk in
+                // one go; assortments off, because a scheduled task has no logged-in customer to filter by
+                var products = Dynamicweb.Ecommerce.Services.Products.GetByProductIDs(chunk, false, s.LanguageId, true, false);
                 foreach (Dynamicweb.Ecommerce.Products.Product p in products)
                 {
                     if (p == null || string.IsNullOrEmpty(p.Id)) { skipped++; continue; }
+                    if (!string.IsNullOrEmpty(p.VariantId)) continue;                              // variants: reviews are per main product
                     if (s.ActiveOnly && !p.Active) { skipped++; continue; }
                     if (s.ShopIds.Count > 0 && !string.IsNullOrEmpty(p.DefaultShopId) && !s.ShopIds.Contains(p.DefaultShopId)) { skipped++; continue; }
                     if (batchHashes.ContainsKey(p.Id)) continue; // same product twice in the result
