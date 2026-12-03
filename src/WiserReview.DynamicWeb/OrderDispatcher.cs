@@ -24,13 +24,19 @@ namespace WiserReview.DynamicWeb
             string json;
             if (!Prepare(order, s, source, out json)) return;
             var orderId = order.Id;
-            Task.Run(async () =>
+            Func<Task> send = async () =>
             {
                 var ok = false;
                 try { ok = await WiserReviewClient.SendOrderAsync(s, json).ConfigureAwait(false); }
                 catch (Exception ex) { WiserReviewLog.Error("Order " + orderId + " send failed", ex); }
                 finally { SentOrderStore.Complete(orderId, ok, source); }
-            });
+            };
+            // ASP.NET's background queue: IIS lets the send finish (up to 30 s) during an app pool recycle instead of killing it.
+            // Outside IIS (no hosting environment) fall back to the thread pool. Either way the catch-up task covers a lost send.
+            if (System.Web.Hosting.HostingEnvironment.IsHosted)
+                System.Web.Hosting.HostingEnvironment.QueueBackgroundWorkItem(ct => send());
+            else
+                Task.Run(send);
         }
 
         /// <summary>Used by the scheduled catch-up task.</summary>
