@@ -11,14 +11,14 @@ namespace WiserReview.DynamicWeb
     // Dynamicweb admin: Settings > Integration > Scheduled tasks > Add > "Scheduled task add-in" > pick one of these.
 
     [AddInName("WiserReview - Product sync (full)")]
-    [AddInDescription("Sends every product to WiserReview (name, URL, image, SKU, EAN, brand). Run once a day, e.g. after the ERP import.")]
+    [AddInDescription("Sends every product to WiserReview again (name, URL, image, SKU, EAN, brand). Not needed on a schedule: run it by hand only to resend everything.")]
     public class WiserReviewProductSyncFullTask : BaseScheduledTaskAddIn
     {
         public override bool Run() { return ProductSync.Run(true); }
     }
 
-    [AddInName("WiserReview - Product sync (changes only)")]
-    [AddInDescription("Sends products changed since the last successful sync. Run every hour.")]
+    [AddInName("WiserReview - Product sync (new and changed products)")]
+    [AddInDescription("Sends only products that are new or changed since they were last sent (compares what WiserReview has, so ERP imports are caught too). The first run sends all products. Run every 15 minutes.")]
     public class WiserReviewProductSyncDeltaTask : BaseScheduledTaskAddIn
     {
         public override bool Run() { return ProductSync.Run(false); }
@@ -42,15 +42,11 @@ namespace WiserReview.DynamicWeb
             if (string.IsNullOrWhiteSpace(s.Wsid) || (!s.DryRun && string.IsNullOrWhiteSpace(s.ApiKey)))
             { WiserReviewLog.Error("Product sync skipped: Wsid/ApiKey missing"); return false; }
 
-            var started = DateTime.Now;
-            var stampFile = WiserReviewSettings.MapPath("product-sync-last.txt");
-            DateTime? since = null;
-            if (!full && File.Exists(stampFile))
-            {
-                DateTime d;
-                if (DateTime.TryParse(File.ReadAllText(stampFile).Trim(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out d))
-                    since = d.AddHours(-1); // overlap so nothing is missed
-            }
+            // Change detection does not trust "last updated" dates (ERP/Data Integration imports may not set them):
+            // product-sync-hashes.txt keeps a fingerprint of what was last sent per product. A product is sent when it is
+            // new or its fingerprint differs. With no file yet (first run) every product is sent.
+            var hashFile = WiserReviewSettings.MapPath("product-sync-hashes.txt");
+            var known = full ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : ReadHashes(hashFile);
 
             try
             {
@@ -58,34 +54,40 @@ namespace WiserReview.DynamicWeb
                 var products = Dynamicweb.Ecommerce.Services.Products.GetByProductIDs(null, new[] { s.LanguageId }, new string[0]);
 
                 var batch = new List<object>(BatchSize);
-                int sent = 0, skipped = 0, failedBatches = 0;
+                var batchHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                int sent = 0, unchanged = 0, skipped = 0, failedBatches = 0;
                 foreach (Dynamicweb.Ecommerce.Products.Product p in products)
                 {
                     if (p == null || string.IsNullOrEmpty(p.Id)) { skipped++; continue; }
                     if (s.ActiveOnly && !p.Active) { skipped++; continue; }
                     if (s.ShopIds.Count > 0 && !string.IsNullOrEmpty(p.DefaultShopId) && !s.ShopIds.Contains(p.DefaultShopId)) { skipped++; continue; }
-                    if (since.HasValue)
-                    {
-                        var updated = ProductMapper.ToDate((object)p.Updated) ?? ProductMapper.ToDate((object)p.Created);
-                        if (updated.HasValue && updated.Value < since.Value) { skipped++; continue; }
-                    }
+                    if (batchHashes.ContainsKey(p.Id)) continue; // same product twice in the result
 
-                    batch.Add(ProductMapper.ToWiserReview(p, s));
+                    Dictionary<string, object> record;
+                    try { record = ProductMapper.ToWiserReview(p, s); }
+                    catch (Exception ex) { WiserReviewLog.Error("Product " + p.Id + " could not be read, skipped", ex); skipped++; continue; }
+
+                    var hash = Fingerprint(Json.Serialize(record));
+                    string old;
+                    if (known.TryGetValue(p.Id, out old) && old == hash) { unchanged++; continue; }
+
+                    batch.Add(record);
+                    batchHashes[p.Id] = hash;
                     if (batch.Count == BatchSize)
                     {
-                        if (!Flush(s, batch)) failedBatches++;
-                        sent += batch.Count;
-                        batch.Clear();
+                        if (Flush(s, batch)) { foreach (var kv in batchHashes) known[kv.Key] = kv.Value; sent += batch.Count; }
+                        else failedBatches++;   // not recorded, so these products are retried next run
+                        batch.Clear(); batchHashes.Clear();
                     }
                 }
                 if (batch.Count > 0)
                 {
-                    if (!Flush(s, batch)) failedBatches++;
-                    sent += batch.Count;
+                    if (Flush(s, batch)) { foreach (var kv in batchHashes) known[kv.Key] = kv.Value; sent += batch.Count; }
+                    else failedBatches++;
                 }
 
-                WiserReviewLog.Info("Product sync (" + (full ? "full" : "changes") + ") done: " + sent + " sent, " + skipped + " skipped, " + failedBatches + " failed batches");
-                if (failedBatches == 0 && !s.DryRun) File.WriteAllText(stampFile, started.ToString("s"));
+                if (!s.DryRun) WriteHashes(hashFile, known);
+                WiserReviewLog.Info("Product sync (" + (full ? "full" : "new and changed") + ") done: " + sent + " sent, " + unchanged + " unchanged, " + skipped + " skipped, " + failedBatches + " failed batches");
                 return failedBatches == 0;
             }
             catch (Exception ex)
@@ -93,6 +95,40 @@ namespace WiserReview.DynamicWeb
                 WiserReviewLog.Error("Product sync failed", ex);
                 return false;
             }
+        }
+
+        private static string Fingerprint(string text)
+        {
+            using (var sha = System.Security.Cryptography.SHA1.Create())
+                return Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text)));
+        }
+
+        private static Dictionary<string, string> ReadHashes(string file)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!File.Exists(file)) return d;
+                foreach (var line in File.ReadAllLines(file))
+                {
+                    var i = line.IndexOf('\t');
+                    if (i > 0) d[line.Substring(0, i)] = line.Substring(i + 1);
+                }
+            }
+            catch (Exception ex) { WiserReviewLog.Error("Could not read " + file + ", sending all products", ex); d.Clear(); }
+            return d;
+        }
+
+        private static void WriteHashes(string file, Dictionary<string, string> d)
+        {
+            try
+            {
+                var tmp = file + ".tmp";
+                File.WriteAllLines(tmp, d.Select(kv => kv.Key + "\t" + kv.Value));
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(tmp, file);
+            }
+            catch (Exception ex) { WiserReviewLog.Error("Could not write " + file, ex); }
         }
 
         private static bool Flush(WiserReviewSettings s, List<object> batch)

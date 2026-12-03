@@ -15,6 +15,7 @@ A Dynamicweb 9 add-in that connects a Dynamicweb webshop to [WiserReview](https:
 | Settings file `wiserreview.config` | `/Files/System/WiserReview/` |
 | Logs | `/Files/System/Log/WiserReview/<date>.log` |
 | Sent-order list (prevents duplicate emails) | `/Files/System/WiserReview/sent-orders.txt` |
+| Product fingerprints (what was last sent) | `/Files/System/WiserReview/product-sync-hashes.txt` |
 
 It does **not** add database tables, change templates or web.config, or modify Dynamicweb data. It only reads products and orders and sends them over HTTPS to `api.wiserreview.com`.
 
@@ -26,8 +27,8 @@ Only standard Dynamicweb 9 extension points are used:
 |---|---|---|
 | `NotificationSubscriber` on `Ecommerce.Cart.CheckoutDoneOrderIsComplete` | `WiserReviewCheckoutDoneSubscriber` | Send the order when checkout completes (`OrderTrigger=checkout`) |
 | `NotificationSubscriber` on `Ecommerce.Order.State.Changed` | `WiserReviewOrderStateChangedSubscriber` | Send the order when it reaches `OrderStateId` (`OrderTrigger=state`) |
-| `BaseScheduledTaskAddIn` | `WiserReviewProductSyncFullTask` | Full product sync (e.g. daily) |
-| `BaseScheduledTaskAddIn` | `WiserReviewProductSyncDeltaTask` | Changed products only (e.g. hourly) |
+| `BaseScheduledTaskAddIn` | `WiserReviewProductSyncDeltaTask` | New and changed products (every 15 min). The first run sends all products |
+| `BaseScheduledTaskAddIn` | `WiserReviewProductSyncFullTask` | Resend all products. Run by hand only, if ever needed |
 | `BaseScheduledTaskAddIn` | `WiserReviewOrderCatchUpTask` | Resends orders that were missed or failed (e.g. every 15 min) |
 
 ### Safety
@@ -55,17 +56,17 @@ For a Dynamicweb version other than 9.20.1, set `DynamicwebEcommerceVersion` in 
 1. Back up `/Bin`.
 2. Copy `WiserReview.DynamicWeb.dll` to `/Bin`. The application restarts once.
 3. Copy `deploy/Files/System/WiserReview/wiserreview.config` to `/Files/System/WiserReview/` and fill it in (see below). Keep `DryRun=true`.
-4. In **Settings > Integration > Scheduled tasks**, add the three WiserReview tasks:
-   - Product sync (full): daily, after any ERP/product import
-   - Product sync (changes only): hourly
+4. In **Settings > Integration > Scheduled tasks**, add two WiserReview tasks:
+   - Product sync (new and changed products): every 15 minutes. Its first run sends all products. After that it sends only new products and products whose data changed, including changes made by ERP imports. It compares each product with what it last sent, so it does not depend on "last updated" dates.
    - Order review requests (catch-up): every 15 minutes
-5. Run the full product sync once and check the log for the product names, URLs and images.
+   - "Product sync (full)" is optional. Add it unscheduled and run it by hand only if everything must be resent.
+5. Run the product sync once by hand and check the log for the product names, URLs and images.
 6. In WiserReview, go to **Integrations > Webhook "Fire review requests on new order events"**, create a webhook and turn on **Multiple Product Order**. Copy the URL to `OrderWebhookUrl`.
 7. Set `DryRun=false` and `Enabled=true`. Run the product sync again and confirm the products appear in WiserReview.
 8. Send one test order (or run `tools/send-sample-order.sh <webhook-url>` with your own email in the sample) so WiserReview shows the fields. Map them: `email` → Email, `first_name` → First Name, `last_name` → Last Name, `country` → Country, `order_id` → Order Id, `products` → Product Array (with **Multiple product** on).
 9. Set `SendOrdersCompletedAfter` to the go-live date.
 
-**Uninstall:** delete the DLL from `/Bin` and the three scheduled tasks. The `/Files/System/WiserReview` folder can be deleted too.
+**Uninstall:** delete the DLL from `/Bin` and the WiserReview scheduled tasks. The `/Files/System/WiserReview` folder can be deleted too.
 
 ## Settings (`wiserreview.config`)
 
