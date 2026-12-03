@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 (pre-release)
+
+- Other order state changes (Packing, On hold …) are ignored silently instead of logging a skip line each time.
+- README: requirements, who does what, settings reference, data sent, day-to-day, troubleshooting by log line, security and privacy, FAQ, build and verify.
+- Release DLL checked: the 2 subscribers and 3 scheduled tasks are public with the right Dynamicweb base classes and attributes; references only Dynamicweb's stable assembly versions (Dynamicweb 9.0.0.0, Ecommerce 1.0.0.0).
+
 ## 0.9.0 (pre-release, for staging tests)
 
 First build for Dynamicweb 9.20.1.

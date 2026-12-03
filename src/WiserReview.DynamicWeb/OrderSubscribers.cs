@@ -44,6 +44,8 @@ namespace WiserReview.DynamicWeb
                 if (a == null || a.Order == null) return;
                 var s = WiserReviewSettings.Load();
                 if (!s.Enabled || s.OrderTrigger != "state") return;
+                // every status change raises this event (Packing, On hold ...): only the configured state is of interest
+                if (!string.Equals(a.Order.StateId, s.OrderStateId, StringComparison.OrdinalIgnoreCase)) return;
                 OrderDispatcher.SendInBackground(a.Order, s, "state-changed");
             }
             catch (Exception ex)
