@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    WiserReview add-in for Dynamicweb 9.
+    Built against Dynamicweb 9.20.1 (= Dynamicweb.Ecommerce 1.20.1). Set DynamicwebEcommerceVersion to match your site.
+    If the live site runs another 9.x version, change DynamicwebEcommerceVersion to match (9.x.y -> 1.x.y).
+
+    Output: bin/Release/net472/WiserReview.DynamicWeb.dll  -> copy ONLY this DLL into the site's /bin folder.
+    Dynamicweb's own DLLs are compile-only references (ExcludeAssets=runtime) so we never overwrite the site's copies.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>WiserReview.DynamicWeb</AssemblyName>
+    <RootNamespace>WiserReview.DynamicWeb</RootNamespace>
+    <Version>0.1.0</Version>
+    <DynamicwebEcommerceVersion>1.20.1</DynamicwebEcommerceVersion>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dynamicweb.Ecommerce" Version="$(DynamicwebEcommerceVersion)" ExcludeAssets="runtime" />
+    <!-- lets the net472 build run on macOS/Linux build agents too -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Web" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+</Project>

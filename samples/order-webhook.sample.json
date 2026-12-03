@@ -1,0 +1,25 @@
+{
+  "email": "YOUR-OWN-TEST-EMAIL@example.com",
+  "name": "Test Customer",
+  "firstName": "Test",
+  "lastName": "Customer",
+  "country": "DK",
+  "phone": "",
+  "orderid": "DW-SAMPLE-0001",
+  "orderAmount": 144.5,
+  "currency": "DKK",
+  "language": "da",
+  "languageCulture": "da-DK",
+  "languageId": "LANG1",
+  "languageCountry": "DK",
+  "order": [
+    {
+      "pid": "PROD123",
+      "pn": "100 DVD Sleeves for DVD storage",
+      "pu": "https://www.example-shop.com/en-001/home-living/media-storage/dvd-storage/dvd-sleeves-for-dvd-storage",
+      "piu": "https://www.example-shop.com/Files/Product%20assets/Images/Product%20images/10281_1.jpg",
+      "sku": "10281",
+      "vrntid": ""
+    }
+  ]
+}

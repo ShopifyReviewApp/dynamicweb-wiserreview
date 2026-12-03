@@ -1,0 +1,16 @@
+{
+  "products": [
+    {
+      "wsid": "YOUR_WSID",
+      "pid": "PROD123",
+      "pn": "100 DVD Sleeves for DVD storage",
+      "pu": "https://www.example-shop.com/en-001/home-living/media-storage/dvd-storage/dvd-sleeves-for-dvd-storage",
+      "piu": "https://www.example-shop.com/Files/Product%20assets/Images/Product%20images/10281_1.jpg",
+      "shp": "https://www.example-shop.com",
+      "arrsku": ["10281"],
+      "barcode": "",
+      "brand": "Example Brand",
+      "lang": "EN"
+    }
+  ]
+}

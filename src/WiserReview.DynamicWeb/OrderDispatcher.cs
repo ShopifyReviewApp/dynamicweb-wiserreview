@@ -1,0 +1,184 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Dynamicweb.Ecommerce.Orders;
+
+namespace WiserReview.DynamicWeb
+{
+    /// <summary>
+    /// Builds the review-request webhook payload ("Multiple Product Order" format: one call per order,
+    /// products in an "order" array) and sends it once per order.
+    ///
+    /// Payload keys (mapped once in the WiserReview dashboard with "Select Keyword"):
+    ///   email -> Email, firstName -> First Name, lastName -> Last Name, name -> Full Name,
+    ///   languageCountry -> Country (template by shop language), phone -> Phone, orderid -> Order Id, order -> Product Array
+    /// Each "order" item: pid, pn, pu, piu, sku, vrntid (WiserReview needs pid + pn + pu on every item).
+    /// </summary>
+    internal static class OrderDispatcher
+    {
+        /// <summary>Used by the notification subscribers: builds the payload now (needs the request context for URLs), sends in the background.</summary>
+        public static void SendInBackground(Order order, WiserReviewSettings s, string source)
+        {
+            string json;
+            if (!Prepare(order, s, source, out json)) return;
+            var orderId = order.Id;
+            Task.Run(async () =>
+            {
+                var ok = false;
+                try { ok = await WiserReviewClient.SendOrderAsync(s, json).ConfigureAwait(false); }
+                catch (Exception ex) { WiserReviewLog.Error("Order " + orderId + " send failed", ex); }
+                finally { SentOrderStore.Complete(orderId, ok, source); }
+            });
+        }
+
+        /// <summary>Used by the scheduled catch-up task.</summary>
+        public static bool SendNow(Order order, WiserReviewSettings s, string source)
+        {
+            string json;
+            if (!Prepare(order, s, source, out json)) return false;
+            var ok = false;
+            try { ok = WiserReviewClient.SendOrderAsync(s, json).GetAwaiter().GetResult(); }
+            catch (Exception ex) { WiserReviewLog.Error("Order " + order.Id + " send failed", ex); }
+            finally { SentOrderStore.Complete(order.Id, ok, source); }
+            return ok;
+        }
+
+        private static bool Prepare(Order order, WiserReviewSettings s, string source, out string json)
+        {
+            json = null;
+            string reason;
+            if (!IsEligible(order, s, out reason))
+            {
+                if (order != null) WiserReviewLog.Info("Order " + order.Id + " skipped (" + source + "): " + reason);
+                return false;
+            }
+            if (!SentOrderStore.TryReserve(order.Id)) return false;
+
+            try
+            {
+                var payload = Build(order, s);
+                var items = (List<object>)payload["order"];
+                if (items.Count == 0)
+                {
+                    WiserReviewLog.Info("Order " + order.Id + " skipped (" + source + "): no product lines");
+                    SentOrderStore.Complete(order.Id, false, source);
+                    return false;
+                }
+                json = Json.Serialize(payload);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                WiserReviewLog.Error("Order " + order.Id + " payload failed", ex);
+                SentOrderStore.Complete(order.Id, false, source);
+                return false;
+            }
+        }
+
+        public static bool IsEligible(Order o, WiserReviewSettings s, out string reason)
+        {
+            reason = null;
+            if (o == null) { reason = "no order"; return false; }
+            if (!s.Enabled) { reason = "add-in disabled"; return false; }
+            if (!s.DryRun && string.IsNullOrWhiteSpace(s.OrderWebhookUrl)) { reason = "OrderWebhookUrl not set"; return false; }
+            if (o.IsCart) { reason = "is a cart"; return false; }
+            if (!o.Complete) { reason = "not complete"; return false; }
+            if (o.IsLedgerEntry) { reason = "ledger entry"; return false; }
+            if (s.OrderShopIds.Count > 0 && !s.OrderShopIds.Contains(o.ShopId ?? "")) { reason = "shop " + o.ShopId + " not enabled"; return false; }
+            if (string.IsNullOrWhiteSpace(Email(o))) { reason = "no customer email"; return false; }
+            var completed = ProductMapper.ToDate((object)o.CompletedDate) ?? ProductMapper.ToDate((object)o.Date);
+            if (completed.HasValue && completed.Value < s.SendOrdersCompletedAfter) { reason = "completed before SendOrdersCompletedAfter"; return false; }
+            if (s.OrderTrigger == "state" && !string.Equals(o.StateId, s.OrderStateId, StringComparison.OrdinalIgnoreCase))
+            { reason = "state " + o.StateId + " is not " + s.OrderStateId; return false; }
+            return true;
+        }
+
+        private static string Email(Order o)
+        {
+            return !string.IsNullOrWhiteSpace(o.CustomerEmail) ? o.CustomerEmail.Trim() : (o.DeliveryEmail ?? "").Trim();
+        }
+
+        /// <summary>(ISO code "da", culture "da-DK", country "DK") of a Dynamicweb language id; empty strings when unknown.
+        /// Country is only returned when it is a 2-letter code (a culture like en-001 has none). Never throws.</summary>
+        private static Tuple<string, string, string> OrderLanguage(string languageId)
+        {
+            if (string.IsNullOrEmpty(languageId)) return Tuple.Create("", "", "");
+            try
+            {
+                var l = Dynamicweb.Ecommerce.Services.Languages.GetLanguage(languageId);
+                if (l != null)
+                {
+                    var cc = (l.CountryCode ?? "").Trim().ToUpperInvariant();
+                    if (cc.Length != 2 || !char.IsLetter(cc[0]) || !char.IsLetter(cc[1])) cc = "";
+                    return Tuple.Create((l.Code ?? "").ToLowerInvariant(), l.Culture ?? "", cc);
+                }
+            }
+            catch (Exception ex) { WiserReviewLog.Error("Language lookup failed for " + languageId, ex); }
+            return Tuple.Create("", "", "");
+        }
+
+        public static Dictionary<string, object> Build(Order o, WiserReviewSettings s)
+        {
+            var first = (o.CustomerFirstName ?? "").Trim();
+            var last = (o.CustomerSurname ?? "").Trim();
+            var full = (o.CustomerName ?? "").Trim();
+            if (full.Length == 0) full = (first + " " + last).Trim();
+            if (first.Length == 0 && full.Length > 0) first = full.Split(' ')[0];
+
+            var country = (!string.IsNullOrWhiteSpace(o.CustomerCountryCode) ? o.CustomerCountryCode : (o.DeliveryCountryCode ?? "")).Trim().ToUpperInvariant();
+            var phone = !string.IsNullOrWhiteSpace(o.CustomerCell) ? o.CustomerCell : (o.CustomerPhone ?? "");
+
+            var items = new List<object>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (OrderLine line in o.ProductOrderLines)
+            {
+                if (string.IsNullOrEmpty(line.ProductId) || !seen.Add(line.ProductId)) continue;
+
+                // one email lists each product once, even if ordered in several variants.
+                // pid is the same in every language (Dynamicweb keys translations by ProductID + LanguageID); the name is read in the order's language.
+                Dynamicweb.Ecommerce.Products.Product product = null;
+                try { product = Dynamicweb.Ecommerce.Services.Products.GetProductById(line.ProductId, line.ProductVariantId ?? "", o.LanguageId ?? s.LanguageId); }
+                catch (Exception ex) { WiserReviewLog.Error("Product lookup failed for " + line.ProductId, ex); }
+
+                items.Add(new Dictionary<string, object>
+                {
+                    { "pid", line.ProductId },
+                    { "pn", product != null && !string.IsNullOrWhiteSpace(product.Name) ? product.Name : (line.ProductName ?? "") },
+                    { "pu", ProductMapper.ProductUrl(line.ProductId, null, s, o.LanguageId) },
+                    { "piu", product != null ? ProductMapper.ImageUrl(product, s) : "" },
+                    { "sku", line.ProductNumber ?? "" },
+                    { "vrntid", line.ProductVariantId ?? "" }
+                });
+            }
+
+            var lang = OrderLanguage(o.LanguageId);
+            // "languageCountry" is mapped to Country in WiserReview, so the email template is picked by the language the
+            // customer shopped in (one country can have two languages, e.g. BE). WiserReview templates hold upper-case
+            // ISO-2 country codes, so send one: TemplateCountryByLanguage if set, else the language's own country (da-DK -> DK).
+            string languageCountry;
+            if (s.TemplateCountryByLanguage == null || string.IsNullOrEmpty(o.LanguageId) || !s.TemplateCountryByLanguage.TryGetValue(o.LanguageId, out languageCountry))
+                languageCountry = lang.Item3;
+
+            double amount = 0;
+            try { amount = o.Price != null ? o.Price.PriceWithVAT : 0; } catch { /* optional */ }
+
+            return new Dictionary<string, object>
+            {
+                { "email", Email(o) },
+                { "name", full },
+                { "firstName", first },
+                { "lastName", last },
+                { "country", country },
+                { "phone", phone ?? "" },
+                { "orderid", o.Id },
+                { "orderAmount", Math.Round(amount, 2) },
+                { "currency", o.CurrencyCode ?? "" },
+                { "language", lang.Item1 },          // ISO language code of the shop the customer ordered in, e.g. "da"
+                { "languageCulture", lang.Item2 },   // e.g. "da-DK"
+                { "languageId", o.LanguageId ?? "" },
+                { "languageCountry", languageCountry ?? "" },
+                { "order", items }
+            };
+        }
+    }
+}
