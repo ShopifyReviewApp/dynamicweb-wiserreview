@@ -34,8 +34,17 @@ namespace WiserReview.DynamicWeb
     internal static class ProductSync
     {
         private const int BatchSize = 100; // WiserReview limit per request
+        private static int _running;      // 1 while a product sync runs: a slow run is never doubled by the next schedule
 
         public static bool Run(bool full)
+        {
+            if (System.Threading.Interlocked.CompareExchange(ref _running, 1, 0) != 0)
+            { WiserReviewLog.Info("Product sync skipped: the previous run is still busy"); return true; }
+            try { return RunOnce(full); }
+            finally { System.Threading.Interlocked.Exchange(ref _running, 0); }
+        }
+
+        private static bool RunOnce(bool full)
         {
             var s = WiserReviewSettings.Load();
             if (!s.Enabled) { WiserReviewLog.Info("Product sync skipped: add-in disabled"); return true; }
@@ -45,7 +54,8 @@ namespace WiserReview.DynamicWeb
             // Change detection does not trust "last updated" dates (ERP/Data Integration imports may not set them):
             // product-sync-hashes.txt keeps a fingerprint of what was last sent per product. A product is sent when it is
             // new or its fingerprint differs. With no file yet (first run) every product is sent.
-            var hashFile = WiserReviewSettings.MapPath("product-sync-hashes.txt");
+            // dry run keeps its own file, so testing does not mark products as sent, and does not re-log every product every run
+            var hashFile = WiserReviewSettings.MapPath(s.DryRun ? "product-sync-hashes.dryrun.txt" : "product-sync-hashes.txt");
             var known = full ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : ReadHashes(hashFile);
 
             try
@@ -86,8 +96,8 @@ namespace WiserReview.DynamicWeb
                     else failedBatches++;
                 }
 
-                if (!s.DryRun) WriteHashes(hashFile, known);
-                WiserReviewLog.Info("Product sync (" + (full ? "full" : "new and changed") + ") done: " + sent + " sent, " + unchanged + " unchanged, " + skipped + " skipped, " + failedBatches + " failed batches");
+                WriteHashes(hashFile, known);
+                if (full || sent > 0 || failedBatches > 0) WiserReviewLog.Info("Product sync (" + (full ? "full" : "new and changed") + ") done: " + sent + " sent, " + unchanged + " unchanged, " + skipped + " skipped, " + failedBatches + " failed batches");
                 return failedBatches == 0;
             }
             catch (Exception ex)
@@ -140,7 +150,16 @@ namespace WiserReview.DynamicWeb
 
     internal static class OrderCatchUp
     {
+        private static int _running;
+
         public static bool Run()
+        {
+            if (System.Threading.Interlocked.CompareExchange(ref _running, 1, 0) != 0) return true;
+            try { return RunOnce(); }
+            finally { System.Threading.Interlocked.Exchange(ref _running, 0); }
+        }
+
+        private static bool RunOnce()
         {
             var s = WiserReviewSettings.Load();
             if (!s.Enabled) { WiserReviewLog.Info("Order catch-up skipped: add-in disabled"); return true; }
@@ -164,13 +183,17 @@ namespace WiserReview.DynamicWeb
                 using (var reader = Database.CreateDataReader(cb))
                     while (reader.Read()) ids.Add(Convert.ToString(reader["OrderId"]));
 
-                int sent = 0;
+                int sent = 0, open = 0;
                 foreach (var id in ids.Distinct())
                 {
+                    if (SentOrderStore.IsSent(id)) continue;          // already sent: no order load, no database work
+                    open++;
                     var order = Dynamicweb.Ecommerce.Services.Orders.GetById(id);
                     if (order != null && OrderDispatcher.SendNow(order, s, "catch-up")) sent++;
                 }
-                WiserReviewLog.Info("Order catch-up: " + ids.Count + " candidate orders since " + since.ToString("s") + ", " + sent + " sent");
+                if (open > 0 || sent > 0)
+                    WiserReviewLog.Info("Order catch-up: " + open + " unsent orders since " + since.ToString("s") + ", " + sent + " sent" +
+                                        (open > sent ? " (the rest are not eligible, e.g. no email or another shop, or failed and will be retried)" : ""));
                 return true;
             }
             catch (Exception ex)

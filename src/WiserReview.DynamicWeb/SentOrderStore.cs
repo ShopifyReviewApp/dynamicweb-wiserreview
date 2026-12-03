@@ -29,6 +29,12 @@ namespace WiserReview.DynamicWeb
                 }
         }
 
+        /// <summary>True when the order was already sent (cheap in-memory check, no order load).</summary>
+        public static bool IsSent(string orderId)
+        {
+            lock (Sync) { EnsureLoaded(); return _sent.Contains(orderId) || InFlight.Contains(orderId); }
+        }
+
         /// <summary>Returns false when the order was already sent or is being sent right now.</summary>
         public static bool TryReserve(string orderId)
         {

@@ -37,7 +37,8 @@ namespace WiserReview.DynamicWeb
         public static bool SendNow(Order order, WiserReviewSettings s, string source)
         {
             string json;
-            if (!Prepare(order, s, source, out json)) return false;
+            // quiet: the catch-up task sees the same ineligible orders every run; it logs a count instead of one line each
+            if (!Prepare(order, s, source, out json, false)) return false;
             var ok = false;
             try { ok = WiserReviewClient.SendOrderAsync(s, json).GetAwaiter().GetResult(); }
             catch (Exception ex) { WiserReviewLog.Error("Order " + order.Id + " send failed", ex); }
@@ -45,13 +46,13 @@ namespace WiserReview.DynamicWeb
             return ok;
         }
 
-        private static bool Prepare(Order order, WiserReviewSettings s, string source, out string json)
+        private static bool Prepare(Order order, WiserReviewSettings s, string source, out string json, bool logSkips = true)
         {
             json = null;
             string reason;
             if (!IsEligible(order, s, out reason))
             {
-                if (order != null) WiserReviewLog.Info("Order " + order.Id + " skipped (" + source + "): " + reason);
+                if (order != null && logSkips) WiserReviewLog.Info("Order " + order.Id + " skipped (" + source + "): " + reason);
                 return false;
             }
             if (!SentOrderStore.TryReserve(order.Id)) return false;
