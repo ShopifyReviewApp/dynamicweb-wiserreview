@@ -111,7 +111,7 @@ Plain `key=value` lines. Edit them in Dynamicweb's file manager (**Files > Syste
 | `ProductPageId` | yes | Page id with the Product Catalog app (product detail page), used for product links |
 | `ProductPageIds` | | Product page per language website, `LANG1:123,LANG2:456`, so email links open in the customer's language |
 | `ShopIds` | | Only sync products whose default shop is listed. Empty = all (recommended) |
-| `ImagePattern` | | Image path when a product has no image field. Tokens `{number}` `{id}` `{variantid}`, e.g. `/Files/Images/Products/{number}_1.jpg` |
+| `ImagePattern` | | Image path when a product has no image field. Tokens `{number}` `{id}` `{variantid}`, e.g. `/Files/Images/Products/{number}_1.jpg`. Several patterns separated by `\|` are tried in order (e.g. `.jpg` then `.png`); the first file that exists is used, none = no image |
 | `ReviewLanguage`, `ActiveOnly` | | Language code sent with products / sync active products only (default `true`) |
 | `OrderTrigger` | yes | `state` (send when the order reaches `OrderStateId`) or `checkout` (send when checkout completes) |
 | `OrderStateId` | with `state` | State id, e.g. the id of your "Shipped" state (see the order flow in the Ecommerce settings, ids like `OS1`) |
@@ -179,7 +179,7 @@ WiserReview picks the review email template by the value mapped to **Country**. 
 | `… stopped early: … in a row failed` | WiserReview unreachable: check outgoing HTTPS. The next run continues |
 | `Friendly URL failed …, using raw URL` | The link uses `Default.aspx?ID=…&ProductID=…`, which Dynamicweb redirects. It still works |
 | Product links show the shop home page | `ProductPageId` not set |
-| Images missing in WiserReview | Products have no image field and `ImagePattern` is empty or wrong |
+| Images missing in WiserReview | Products have no image field and no `ImagePattern` matches an existing file. Add the missing extension or folder as another pattern, separated by `\|` |
 
 ## Security and privacy
 

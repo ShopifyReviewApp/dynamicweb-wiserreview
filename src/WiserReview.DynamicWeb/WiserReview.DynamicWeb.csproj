@@ -14,7 +14,7 @@
     <LangVersion>7.3</LangVersion>
     <AssemblyName>WiserReview.DynamicWeb</AssemblyName>
     <RootNamespace>WiserReview.DynamicWeb</RootNamespace>
-    <Version>0.9.5</Version>
+    <Version>0.9.6</Version>
     <Company>WiserReview</Company>
     <Product>WiserReview for Dynamicweb 9</Product>
     <Description>Product sync and review requests from Dynamicweb 9 to WiserReview</Description>

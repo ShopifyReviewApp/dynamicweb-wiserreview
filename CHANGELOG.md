@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.6 (pre-release)
+
+- `ImagePattern` accepts several patterns separated by `|`, e.g. `/Files/Images/{number}_1.jpg|/Files/Images/{number}_1.png`. The add-in uses the first pattern whose file exists on disk. When none exists, no image is sent instead of a broken link. A single pattern still works as before, now with the same existence check.
+
 ## 0.9.5 (pre-release)
 
 (0.9.4 added `[AddInActive(true)]`, which turned out to be already inherited and did not fix the dropdown; do not use 0.9.4.)
