@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4 (pre-release)
+
+- Fix: the three scheduled task add-ins now carry `[AddInActive(true)]`. Without it Dynamicweb's add-in dropdown (Settings > Integration > Scheduled tasks > Add) does not list them, although the DLL is loaded. No other change.
+
 ## 0.9.3 (pre-release)
 
 - Product links in review requests include the ordered variant (`VariantID`): on some shops a product with variants returns 404 without it.
