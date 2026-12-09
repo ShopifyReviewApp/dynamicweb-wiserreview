@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3 (pre-release)
+
+- Product links in review requests include the ordered variant (`VariantID`): on some shops a product with variants returns 404 without it.
+
 ## 0.9.2 (pre-release)
 
 - New optional setting `BaseUrls`: site root per language, for shops that run each market on its own domain (shop.dk, shop.de ...). Product links in review requests now open on the domain of the language the customer shopped in. Without it, behaviour is unchanged (`BaseUrl` for every language).

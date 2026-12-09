@@ -178,7 +178,7 @@ namespace WiserReview.DynamicWeb
                 {
                     { "pid", line.ProductId },
                     { "pn", name },
-                    { "pu", ProductMapper.ProductUrl(line.ProductId, null, s, o.LanguageId) },
+                    { "pu", ProductMapper.ProductUrl(line.ProductId, line.ProductVariantId, s, o.LanguageId) },   // some products only open with their variant (404 without)
                     { "piu", product != null ? ProductMapper.ImageUrl(product, s) : "" },
                     { "sku", line.ProductNumber ?? "" },
                     { "vrntid", line.ProductVariantId ?? "" }
