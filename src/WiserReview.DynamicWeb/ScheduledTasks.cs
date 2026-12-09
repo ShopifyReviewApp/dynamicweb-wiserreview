@@ -11,7 +11,8 @@ namespace WiserReview.DynamicWeb
     // Dynamicweb admin: Settings > Integration > Scheduled tasks > Add > "Scheduled task add-in" > pick one of these.
 
     [AddInName("WiserReview - Product sync (full)")]
-    [AddInActive(true)]   // the admin add-in dropdown hides add-ins without it (AddInSelector skips !GetAddInActive)
+    [AddInLabel("WiserReview - Product sync (full)")]       // the scheduled task dropdown shows the label
+    [AddInIgnore(false)]   // required: BaseScheduledTaskAddIn has [AddInIgnore(true)], which is inherited; without this Dynamicweb skips the task
     [AddInDescription("Sends every product to WiserReview again (name, URL, image, SKU, EAN, brand). Not needed on a schedule: run it by hand only to resend everything.")]
     public class WiserReviewProductSyncFullTask : BaseScheduledTaskAddIn
     {
@@ -19,7 +20,8 @@ namespace WiserReview.DynamicWeb
     }
 
     [AddInName("WiserReview - Product sync (new and changed products)")]
-    [AddInActive(true)]   // the admin add-in dropdown hides add-ins without it (AddInSelector skips !GetAddInActive)
+    [AddInLabel("WiserReview - Product sync (new and changed products)")]       // the scheduled task dropdown shows the label
+    [AddInIgnore(false)]   // required: BaseScheduledTaskAddIn has [AddInIgnore(true)], which is inherited; without this Dynamicweb skips the task
     [AddInDescription("Sends only products that are new or changed since they were last sent (compares what WiserReview has, so ERP imports are caught too). The first run sends all products. Run every 15 minutes.")]
     public class WiserReviewProductSyncDeltaTask : BaseScheduledTaskAddIn
     {
@@ -27,7 +29,8 @@ namespace WiserReview.DynamicWeb
     }
 
     [AddInName("WiserReview - Order review requests (catch-up)")]
-    [AddInActive(true)]   // the admin add-in dropdown hides add-ins without it (AddInSelector skips !GetAddInActive)
+    [AddInLabel("WiserReview - Order review requests (catch-up)")]       // the scheduled task dropdown shows the label
+    [AddInIgnore(false)]   // required: BaseScheduledTaskAddIn has [AddInIgnore(true)], which is inherited; without this Dynamicweb skips the task
     [AddInDescription("Finds completed orders from the last days that were not sent to WiserReview yet (e.g. the real-time call failed, or OrderTrigger=state and the state was set by an import) and sends them. Run every 15-30 minutes.")]
     public class WiserReviewOrderCatchUpTask : BaseScheduledTaskAddIn
     {

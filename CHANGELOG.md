@@ -1,8 +1,11 @@
 # Changelog
 
-## 0.9.4 (pre-release)
+## 0.9.5 (pre-release)
 
-- Fix: the three scheduled task add-ins now carry `[AddInActive(true)]`. Without it Dynamicweb's add-in dropdown (Settings > Integration > Scheduled tasks > Add) does not list them, although the DLL is loaded. No other change.
+(0.9.4 added `[AddInActive(true)]`, which turned out to be already inherited and did not fix the dropdown; do not use 0.9.4.)
+
+- Fix: the three scheduled task add-ins now carry `[AddInIgnore(false)]` and `[AddInLabel]`, like Dynamicweb's own tasks. `BaseScheduledTaskAddIn` is marked `[AddInIgnore(true)]` and that attribute is inherited, so without the override Dynamicweb skipped the tasks: they were missing from Settings > Integration > Scheduled tasks > Add. No other change.
+- Checked against Dynamicweb's own `AddInManager`: the tasks now report ignore=False like Dynamicweb's built-in "Cleanup logs" task (0.9.3 reported ignore=True).
 
 ## 0.9.3 (pre-release)
 
