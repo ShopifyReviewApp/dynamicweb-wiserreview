@@ -3,6 +3,8 @@
 ## 0.9.6 (pre-release)
 
 - `ImagePattern` accepts several patterns separated by `|`, e.g. `/Files/Images/{number}_1.jpg|/Files/Images/{number}_1.png`. The add-in uses the first pattern whose file exists on disk. When none exists, no image is sent instead of a broken link. A single pattern still works as before, now with the same existence check.
+- Products with variants: when the main product has no image, the product sync uses the image of its default variant (or first variant), and the product link includes that variant. On some shops a product with variants has no image of its own and its page returns 404 without a VariantID.
+- Changed links and images are re-sent automatically on the next product sync (the per-product fingerprint covers them).
 
 ## 0.9.5 (pre-release)
 
