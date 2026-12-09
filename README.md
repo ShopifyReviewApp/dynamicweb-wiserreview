@@ -78,7 +78,7 @@ Get `WiserReview.DynamicWeb.zip` from the [latest release](../../releases). It h
 
 1. Back up `/Bin`.
 2. Copy `WiserReview.DynamicWeb.dll` to `/Bin`. The application restarts once (a few seconds), as with any DLL.
-3. Copy `wiserreview.config` to `/Files/System/WiserReview/`. Fill in `Wsid`, `ApiKey`, `BaseUrl`, `LanguageId`, `ProductPageId`, the order trigger settings, and **`Enabled=true` with `DryRun=true`**.
+3. Download the settings template ([direct link](https://raw.githubusercontent.com/ShopifyReviewApp/dynamicweb-wiserreview/main/deploy/Files/System/WiserReview/wiserreview.config); also in the release zip) and copy it to `/Files/System/WiserReview/`. Lines marked `>>>` need your values. Fill in `Wsid`, `ApiKey`, `BaseUrl`, `LanguageId`, `ProductPageId`, the order trigger settings, and **`Enabled=true` with `DryRun=true`**.
 4. In **Settings > Integration > Scheduled tasks**, add two tasks of type *Scheduled task add-in*:
    - **WiserReview - Product sync (new and changed products)**: every 15 minutes
    - **WiserReview - Order review requests (catch-up)**: every 15 minutes
