@@ -30,6 +30,15 @@ namespace WiserReview.DynamicWeb
         // --- shop mapping ---
         /// <summary>Public site root, e.g. https://www.example-shop.com (no trailing slash).</summary>
         public string BaseUrl { get; private set; }
+        /// <summary>Optional site root per language (LANG2:https://shop.de), for shops with one domain per market. Missing languages use BaseUrl.</summary>
+        public Dictionary<string, string> BaseUrls { get; private set; }
+
+        public string BaseUrlFor(string languageId)
+        {
+            string url;
+            if (!string.IsNullOrEmpty(languageId) && BaseUrls != null && BaseUrls.TryGetValue(languageId, out url) && url.Length > 0) return url;
+            return BaseUrl;
+        }
         /// <summary>Dynamicweb language id whose texts are sent (e.g. LANG1).</summary>
         public string LanguageId { get; private set; }
         /// <summary>Optional. Only products whose DefaultShopId is empty or in this list are synced. Comma separated.</summary>
@@ -154,6 +163,15 @@ namespace WiserReview.DynamicWeb
                 var kv = part.Split(':');
                 if (kv.Length == 2 && kv[0].Trim().Length > 0 && kv[1].Trim().Length > 0) langCountry[kv[0].Trim()] = kv[1].Trim().ToUpperInvariant();
             }
+            var baseUrls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var part in s("BaseUrls", "").Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var i = part.IndexOf(':');   // split on the first ':' only, the URL has its own
+                if (i <= 0) continue;
+                var lang = part.Substring(0, i).Trim();
+                var url = part.Substring(i + 1).Trim().TrimEnd('/');
+                if (lang.Length > 0 && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))) baseUrls[lang] = url;
+            }
             int days; if (!int.TryParse(s("CatchUpDays", "60"), out days) || days < 1) days = 60;
             int maxProducts; if (!int.TryParse(s("MaxProductsPerOrder", "0"), out maxProducts) || maxProducts < 0) maxProducts = 0;
             // Only yyyy-MM-dd (optionally with HH:mm): "10-12-2026" could mean 10 Dec or 12 Oct depending on who wrote it.
@@ -181,6 +199,7 @@ namespace WiserReview.DynamicWeb
                 ProductEndpoint = s("ProductEndpoint", "https://api.wiserreview.com/api/productWebhook"),
                 OrderWebhookUrl = s("OrderWebhookUrl", ""),
                 BaseUrl = s("BaseUrl", "").TrimEnd('/'),
+                BaseUrls = baseUrls,
                 LanguageId = s("LanguageId", "LANG1"),
                 ShopIds = set("ShopIds"),
                 ProductPageId = pageId,
@@ -199,12 +218,12 @@ namespace WiserReview.DynamicWeb
             };
         }
 
-        public string AbsoluteUrl(string url)
+        public string AbsoluteUrl(string url, string languageId = null)
         {
             if (string.IsNullOrWhiteSpace(url)) return "";
             if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return url;
             if (!url.StartsWith("/")) url = "/" + url;
-            return BaseUrl + url;
+            return BaseUrlFor(languageId) + url;
         }
     }
 }

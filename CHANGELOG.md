@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2 (pre-release)
+
+- New optional setting `BaseUrls`: site root per language, for shops that run each market on its own domain (shop.dk, shop.de ...). Product links in review requests now open on the domain of the language the customer shopped in. Without it, behaviour is unchanged (`BaseUrl` for every language).
+- Product sync links use the product page and domain of `LanguageId`.
+- Settings template: lines to fill in are marked `>>>`, with the Dynamicweb admin path for each value.
+
 ## 0.9.1 (pre-release)
 
 - Other order state changes (Packing, On hold …) are ignored silently instead of logging a skip line each time.

@@ -15,7 +15,7 @@ Each answer goes into a setting in `wiserreview.config`, or decides how the add-
 | A6 | Longest normal time from order to shipped (back orders)? | `CatchUpDays` (must be longer) |
 | A7 | Which languages does the shop use (Dynamicweb language id and culture, e.g. `LANG1` = `en-001`)? Which email template language should each one get? | `TemplateCountryByLanguage`, templates in WiserReview |
 | A8 | Product detail page id per language website? | `ProductPageId`, `ProductPageIds` |
-| A9 | Live shop URL (e.g. `https://www.shop.com`)? | `BaseUrl` |
+| A9 | Live shop URL (e.g. `https://www.shop.com`)? One domain per market/language? | `BaseUrl`, `BaseUrls` |
 | A10 | Are product images in the product image fields, or only in a folder by naming pattern? | `ImagePattern` |
 | A11 | Product ids that must never be in a review request: freight, fees, gift cards, samples, spare parts? | `ExcludeProductIds` |
 | A12 | B2B orders: include them? Is there a maximum number of products per email for large orders? | `OrderShopIds` / `MaxProductsPerOrder` |

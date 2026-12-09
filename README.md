@@ -106,6 +106,7 @@ Plain `key=value` lines. Edit them in Dynamicweb's file manager (**Files > Syste
 | `ApiKey` | yes | WiserReview API key (same place). Needed for the product sync |
 | `OrderWebhookUrl` | yes | The webhook URL from WiserReview (it carries the workspace and integration ids) |
 | `BaseUrl` | yes | Public shop URL, no trailing slash, e.g. `https://www.shop.com` |
+| `BaseUrls` | no | One domain per market: site root per language, e.g. `LANG1:https://shop.dk,LANG2:https://shop.de`. Product links in review emails then use the domain of the language the customer shopped in. Missing languages use `BaseUrl` |
 | `LanguageId` | yes | Dynamicweb language for the product sync, e.g. `LANG1` |
 | `ProductPageId` | yes | Page id with the Product Catalog app (product detail page), used for product links |
 | `ProductPageIds` | | Product page per language website, `LANG1:123,LANG2:456`, so email links open in the customer's language |

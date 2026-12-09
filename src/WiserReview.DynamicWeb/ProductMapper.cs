@@ -19,9 +19,9 @@ namespace WiserReview.DynamicWeb
                 { "wsid", s.Wsid },               // WiserReview stores the product under this body field, not the query string
                 { "pid", p.Id },
                 { "pn", Clean(p.Name) },
-                { "pu", ProductUrl(p.Id, p.VariantId, s) },
+                { "pu", ProductUrl(p.Id, p.VariantId, s, s.LanguageId) },
                 { "piu", ImageUrl(p, s) },
-                { "shp", s.BaseUrl }
+                { "shp", s.BaseUrlFor(s.LanguageId) }
             };
 
             if (!string.IsNullOrWhiteSpace(p.Number)) record["arrsku"] = new List<object> { p.Number };
@@ -44,20 +44,20 @@ namespace WiserReview.DynamicWeb
         public static string ProductUrl(string productId, string variantId, WiserReviewSettings s, string languageId)
         {
             var pageId = s.ProductPageFor(languageId);
-            if (pageId <= 0 || string.IsNullOrEmpty(productId)) return s.BaseUrl;
+            if (pageId <= 0 || string.IsNullOrEmpty(productId)) return s.BaseUrlFor(languageId);
             var raw = "Default.aspx?ID=" + pageId + "&ProductID=" + Uri.EscapeDataString(productId);
             if (!string.IsNullOrEmpty(variantId)) raw += "&VariantID=" + Uri.EscapeDataString(variantId);
             try
             {
                 var friendly = Dynamicweb.Frontend.SearchEngineFriendlyURLs.GetFriendlyUrl(raw);
-                if (!string.IsNullOrWhiteSpace(friendly)) return s.AbsoluteUrl(friendly);
+                if (!string.IsNullOrWhiteSpace(friendly)) return s.AbsoluteUrl(friendly, languageId);
             }
             catch (Exception ex)
             {
                 WiserReviewLog.Error("Friendly URL failed for " + productId + ", using raw URL", ex);
             }
             // Dynamicweb redirects the raw URL to the friendly one, so this still works for customers
-            return s.AbsoluteUrl("/" + raw);
+            return s.AbsoluteUrl("/" + raw, languageId);
         }
 
         public static string ImageUrl(Product p, WiserReviewSettings s)
