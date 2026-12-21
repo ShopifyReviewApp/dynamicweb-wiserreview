@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 (pre-release)
+
+- New scheduled task **WiserReview - Google review feeds**: writes one Google Merchant Center product review feed (XML, schema 2.5) per market in the new `ReviewFeeds` setting. Each feed has every published product review from WiserReview in the market's language (WiserReview's translation, or the original text when there is none), the product name in the market's Dynamicweb language, and the market's product link.
+- Products are matched by GTIN (the standard EAN field, or a custom field named in `ReviewFeedGtinField`; only valid GTINs with a correct check digit), by product number (as SKU and, unless `ReviewFeedOfferIds=false`, as offer id), and by brand (manufacturer, or `ReviewFeedBrand`). Products with variants list all variant numbers and GTINs. A review of one variant links to that variant.
+- Reviews are read through the WiserReview API (`/v1/authToken` + `/v1/reviews`) with the existing `ApiKey`. Unpublished reviews, reviews without text and reviews of products that do not exist (or are inactive) in the market's language are left out. The run logs the counts per market and warns under 50 reviews (Google's minimum for showing ratings).
+- Files are written next to each other in `ReviewFeedFolder` (default `/Files/WiserReviewFeeds`) and replaced only when complete; on an API error the previous files stay.
+
 ## 0.9.6 (pre-release)
 
 - `ImagePattern` accepts several patterns separated by `|`, e.g. `/Files/Images/{number}_1.jpg|/Files/Images/{number}_1.png`. The add-in uses the first pattern whose file exists on disk. When none exists, no image is sent instead of a broken link. A single pattern still works as before, now with the same existence check.

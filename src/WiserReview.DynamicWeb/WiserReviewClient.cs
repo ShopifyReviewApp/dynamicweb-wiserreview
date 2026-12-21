@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace WiserReview.DynamicWeb
 {
-    /// <summary>HTTP calls to WiserReview. Two endpoints only: product sync and the order webhook.</summary>
+    /// <summary>HTTP calls to WiserReview: product sync, the order webhook, and reading reviews for the Google review feeds.</summary>
     internal static class WiserReviewClient
     {
         private static readonly HttpClient Http;
@@ -29,6 +29,34 @@ namespace WiserReview.DynamicWeb
         public static async Task<bool> SendOrderAsync(WiserReviewSettings settings, string json)
         {
             return await PostAsync(settings.OrderWebhookUrl, json, null, settings.DryRun, "order").ConfigureAwait(false);
+        }
+
+        /// <summary>GET with an optional Bearer token. Returns the body, or null on failure (logged without the URL: it may hold the API key).</summary>
+        public static async Task<string> GetAsync(string url, string bearer, string what)
+        {
+            for (var attempt = 1; attempt <= 3; attempt++)
+            {
+                try
+                {
+                    using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                    {
+                        if (!string.IsNullOrEmpty(bearer)) req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + bearer);
+                        using (var res = await Http.SendAsync(req).ConfigureAwait(false))
+                        {
+                            var body = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            if (res.IsSuccessStatusCode) return body;
+                            WiserReviewLog.Error(what + " -> HTTP " + (int)res.StatusCode + " " + Trim(body));
+                            if ((int)res.StatusCode >= 400 && (int)res.StatusCode < 500) return null;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    WiserReviewLog.Error(what + " attempt " + attempt + " failed", ex);
+                }
+                await Task.Delay(1000 * attempt).ConfigureAwait(false);
+            }
+            return null;
         }
 
         private static async Task<bool> PostAsync(string url, string json, string apiKey, bool dryRun, string what)

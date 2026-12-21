@@ -121,6 +121,11 @@ Plain `key=value` lines. Edit them in Dynamicweb's file manager (**Files > Syste
 | `TemplateCountryByLanguage` | | Override the `country` sent per language, e.g. `LANG1:GB` (see [Email language](#email-language)) |
 | `SendOrdersCompletedAfter` | yes | Go-live date, `yyyy-MM-dd`. Older orders are never sent. Empty or another format = **no order is sent** |
 | `CatchUpDays` | | How many days back (by order date) the catch-up looks. Longer than your longest order-to-shipped time. Default `60` |
+| `ReviewFeeds` | for feeds | Google review feeds, one per market: `MARKET\|LANGx\|lang\|https://shop.dk/products`, comma separated. See [Google review feeds](#google-review-feeds) |
+| `ReviewFeedGtinField` | | Product field (EcomProducts column) with the real GTIN, checked before the standard EAN field |
+| `ReviewFeedPublisher`, `ReviewFeedBrand` | | Publisher name in the feeds (default: `BaseUrl` host) / brand for products without a manufacturer |
+| `ReviewFeedOfferIds` | | `true` (default) = product numbers are also sent as offer ids; set `false` if Merchant Center uses other ids |
+| `ReviewFeedFolder` | | Public folder for the feed files. Default `/Files/WiserReviewFeeds` |
 
 ### Email language
 WiserReview picks the review email template by the value mapped to **Country**. The add-in sends the **country of the shop language** the customer used (`da-DK` → `DK`) in `country`, so a Belgian customer shopping in French gets the French template. The customer's real country is sent as `customerCountry`. In WiserReview, give each language template the matching country, and keep a default template. Languages without a country (e.g. `en-001`) get the default, unless you set one with `TemplateCountryByLanguage`.
@@ -129,6 +134,15 @@ WiserReview picks the review email template by the value mapped to **Country**. 
 - Dynamicweb keeps one product id for all translations, so all reviews of a product collect in one place in WiserReview, whatever language it was bought in.
 - In the review email, the product name is taken in the order's language, and with `ProductPageIds` the link is too.
 - Variants are not synced separately: reviews are per main product. A product ordered in several variants appears once in the email.
+
+### Google review feeds
+The scheduled task **WiserReview - Google review feeds** (run once a day) writes one Google Merchant Center product review feed per market: `/Files/WiserReviewFeeds/google-reviews-<market>.xml`, XML schema 2.5.
+
+- Each entry of `ReviewFeeds` is `MARKET|LANGx|lang|address`: a market code (used in the file name), the Dynamicweb language for product names, the review language, and the market's product page (links become `address?ProductID=…&VariantID=…`). The address's domain must be the domain of that market's Merchant Center account.
+- Reviews come from the WiserReview API with the same `ApiKey`: all published product reviews, in the feed's language (WiserReview's translation, or the original text when there is none).
+- Products are matched by GTIN (valid GTINs only), product number (SKU and offer id) and brand. Products with variants list every variant.
+- In Merchant Center: **Products > Product reviews**, add a data source with a scheduled fetch of the feed URL. Google needs at least 50 reviews per feed before ratings show, and usually 2 to 4 weeks for the first review.
+- Google's product ratings policy asks for reviews in their original language and each review in only one feed. Sending the same reviews translated to several markets is the shop's choice; check it against Google's current policy.
 
 ## Data sent
 

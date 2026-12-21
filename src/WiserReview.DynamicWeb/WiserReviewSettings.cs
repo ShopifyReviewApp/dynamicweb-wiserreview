@@ -80,6 +80,24 @@ namespace WiserReview.DynamicWeb
         /// <summary>How many days back the catch-up task looks for orders that were not sent yet.</summary>
         public int CatchUpDays { get; private set; }
 
+        // --- Google product review feeds ---
+        /// <summary>One feed per Merchant Center market. ReviewFeeds=DK|LANG2|da|https://shop.dk/products, UK|LANG1|en|https://shop.co.uk/products
+        /// (market code | Dynamicweb language for product names | review language | optional product page address; the link becomes
+        /// address?ProductID=..&amp;VariantID=.., and its domain must be the Merchant Center account's domain).</summary>
+        public List<ReviewFeedMarket> ReviewFeeds { get; private set; }
+        /// <summary>Public folder the feed files are written to (default /Files/WiserReviewFeeds). Google fetches them from there.</summary>
+        public string ReviewFeedFolder { get; private set; }
+        /// <summary>WiserReview API root for reading reviews (default https://api.wiserreview.com/api).</summary>
+        public string ReviewApiBase { get; private set; }
+        /// <summary>Optional EcomProducts column that holds the real GTIN (a custom product field), checked before ProductEAN.</summary>
+        public string ReviewFeedGtinField { get; private set; }
+        /// <summary>Publisher name in the feed (the shop's name). Default: the host of BaseUrl.</summary>
+        public string ReviewFeedPublisher { get; private set; }
+        /// <summary>Optional brand sent with every product when the product has no manufacturer.</summary>
+        public string ReviewFeedBrand { get; private set; }
+        /// <summary>Put the product numbers in offer_ids too (they must equal the id in Merchant Center). Default true.</summary>
+        public bool ReviewFeedOfferIds { get; private set; }
+
         /// <summary>Path of the settings file folder (/Files/System/WiserReview). IIS never serves *.config files, so the API key is not downloadable.</summary>
         public static string MapPath(string fileName)
         {
@@ -183,6 +201,16 @@ namespace WiserReview.DynamicWeb
                 if (afterText.Length > 0) WiserReviewLog.Error("SendOrdersCompletedAfter '" + afterText + "' is not yyyy-MM-dd: no orders are sent until it is fixed");
                 after = DateTime.MaxValue; // not configured or unreadable => never send orders (safe default)
             }
+            var feeds = new List<ReviewFeedMarket>();
+            foreach (var part in s("ReviewFeeds", "").Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var f = part.Split('|');
+                if (f.Length < 3 || f[0].Trim().Length == 0 || f[1].Trim().Length == 0 || f[2].Trim().Length == 0)
+                { WiserReviewLog.Error("ReviewFeeds entry '" + part.Trim() + "' is not MARKET|LANGx|lang[|https://shop/products]: skipped"); continue; }
+                var root = f.Length > 3 ? f[3].Trim().TrimEnd('/') : "";
+                if (root.Length > 0 && !root.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !root.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) root = "";
+                feeds.Add(new ReviewFeedMarket { Code = f[0].Trim().ToUpperInvariant(), LanguageId = f[1].Trim(), ReviewLanguage = f[2].Trim().ToLowerInvariant(), BaseUrl = root });
+            }
             var trigger = s("OrderTrigger", "checkout").Trim().ToLowerInvariant();
             if (trigger != "checkout" && trigger != "state")
             {
@@ -214,7 +242,14 @@ namespace WiserReview.DynamicWeb
                 OrderStateId = s("OrderStateId", ""),
                 OrderShopIds = set("OrderShopIds"),
                 SendOrdersCompletedAfter = after,
-                CatchUpDays = days
+                CatchUpDays = days,
+                ReviewFeeds = feeds,
+                ReviewFeedFolder = s("ReviewFeedFolder", "/Files/WiserReviewFeeds"),
+                ReviewApiBase = s("ReviewApiBase", "https://api.wiserreview.com/api").TrimEnd('/'),
+                ReviewFeedGtinField = s("ReviewFeedGtinField", ""),
+                ReviewFeedPublisher = s("ReviewFeedPublisher", ""),
+                ReviewFeedBrand = s("ReviewFeedBrand", ""),
+                ReviewFeedOfferIds = b("ReviewFeedOfferIds", true)
             };
         }
 
@@ -225,5 +260,14 @@ namespace WiserReview.DynamicWeb
             if (!url.StartsWith("/")) url = "/" + url;
             return BaseUrlFor(languageId) + url;
         }
+    }
+
+    /// <summary>One Google review feed: market code, Dynamicweb language, review language, optional site root.</summary>
+    public sealed class ReviewFeedMarket
+    {
+        public string Code { get; set; }
+        public string LanguageId { get; set; }
+        public string ReviewLanguage { get; set; }
+        public string BaseUrl { get; set; }
     }
 }
